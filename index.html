@@ -1,87 +1,770 @@
 <!DOCTYPE html>
 <html lang="ru">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 
-    <title>My First Telegram App</title>
+<title>Приключения попугайчика</title>
 
-    <!-- Telegram Web Apps API -->
-    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 
-    <style>
-        body {
-            font-family: sans-serif;
-            text-align: center;
-            padding: 30px 20px;
-            background: var(--tg-theme-bg-color, #ffffff);
-            color: var(--tg-theme-text-color, #222222);
-        }
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+}
 
-        h1 {
-            color: #3390ec;
-        }
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #254e38;
+    font-family: Arial, sans-serif;
+    touch-action: none;
+}
 
-        button {
-            padding: 14px 28px;
-            border: none;
-            border-radius: 12px;
-            background: #3390ec;
-            color: white;
-            font-size: 17px;
-            cursor: pointer;
-        }
+canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
 
-        #result {
-            margin-top: 25px;
-            font-size: 18px;
-        }
-    </style>
+#scoreBox {
+    position: fixed;
+    top: 20px;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    color: white;
+    font-size: 25px;
+    font-weight: bold;
+    text-shadow: 0 2px 5px #183d29;
+    pointer-events: none;
+    z-index: 5;
+}
+
+#record {
+    font-size: 14px;
+    margin-top: 5px;
+}
+
+#overlay {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 50, 30, 0.35);
+    z-index: 10;
+}
+
+.panel {
+    width: 85%;
+    max-width: 340px;
+    padding: 28px 20px;
+    border-radius: 25px;
+    background: rgba(255,255,255,0.93);
+    text-align: center;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.25);
+}
+
+.panel h1 {
+    color: #267344;
+    font-size: 27px;
+    margin-bottom: 12px;
+}
+
+.panel p {
+    color: #47634d;
+    font-size: 16px;
+    line-height: 1.5;
+    margin-bottom: 20px;
+}
+
+#startButton {
+    border: none;
+    border-radius: 30px;
+    padding: 15px 35px;
+    background: #f5ca45;
+    color: #31552f;
+    font-size: 19px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+#hint {
+    position: fixed;
+    bottom: 20px;
+    width: 100%;
+    text-align: center;
+    color: white;
+    font-size: 14px;
+    text-shadow: 0 2px 4px #183d29;
+    pointer-events: none;
+    z-index: 4;
+    display: none;
+}
+</style>
 </head>
 
 <body>
 
-    <h1>Hello, Telegram!</h1>
+<canvas id="game"></canvas>
 
-    <p>Моё первое Telegram Mini App.</p>
+<div id="scoreBox">
+    🍒 <span id="score">0</span>
+    <div id="record">Рекорд: 0</div>
+</div>
 
-    <button onclick="sayHello()">
-        Нажми меня!
-    </button>
+<div id="hint">Удерживай экран, чтобы лететь вверх</div>
 
-    <div id="result"></div>
+<div id="overlay">
+    <div class="panel">
+        <h1 id="title">🦜 Лесные приключения</h1>
+        <p id="description">
+            Помоги маленькому попугайчику
+            пролететь через волшебный лес!
+            <br><br>
+            Собирай ягоды и избегай препятствий.
+        </p>
+        <button id="startButton">Начать игру</button>
+    </div>
+</div>
 
-    <script>
+<script>
+"use strict";
 
-        // Получаем объект Telegram WebApp
-        const tg = window.Telegram.WebApp;
+// Telegram
+const tg = window.Telegram?.WebApp;
 
-        // Сообщаем Telegram, что приложение загружено
-        tg.ready();
+if (tg) {
+    tg.ready();
+    tg.expand();
+}
 
-        // Расширяем приложение
-        tg.expand();
+// Элементы
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
 
-        // Обработка нажатия
-        function sayHello() {
+const overlay = document.getElementById("overlay");
+const startButton = document.getElementById("startButton");
+const title = document.getElementById("title");
+const description = document.getElementById("description");
 
-            document.getElementById("result").innerText =
-                "Привет! Всё работает! 🚀";
+const scoreElement = document.getElementById("score");
+const recordElement = document.getElementById("record");
+const hint = document.getElementById("hint");
 
-            // Так можно изменить главную кнопку Telegram
-            tg.MainButton.setText("Отлично!");
-            tg.MainButton.show();
+// Размер экрана
+let W = 0;
+let H = 0;
+let DPR = 1;
 
+function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+    W = window.innerWidth;
+    H = window.innerHeight;
+
+    canvas.width = Math.floor(W * DPR);
+    canvas.height = Math.floor(H * DPR);
+
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+
+window.addEventListener("resize", resize);
+resize();
+
+// Состояние игры
+let state = "menu";
+
+let score = 0;
+let record = Number(localStorage.getItem("parrotRecord")) || 0;
+
+recordElement.textContent = "Рекорд: " + record;
+
+let frame = 0;
+let forestOffset = 0;
+let holding = false;
+
+let bird;
+let obstacles = [];
+let berries = [];
+
+// Игровые параметры
+const gravity = 0.19;
+const flapPower = -0.42;
+const obstacleSpeed = 2.5;
+
+// Создание попугая
+function createBird() {
+    bird = {
+        x: W * 0.25,
+        y: H * 0.43,
+        vy: 0,
+        rotation: 0
+    };
+}
+
+// Запуск игры
+function startGame() {
+    score = 0;
+    frame = 0;
+
+    obstacles = [];
+    berries = [];
+
+    forestOffset = 0;
+
+    createBird();
+
+    state = "playing";
+    holding = true;
+
+    scoreElement.textContent = "0";
+
+    overlay.style.display = "none";
+    hint.style.display = "block";
+}
+
+// Конец игры
+function gameOver() {
+    if (state !== "playing") return;
+
+    state = "gameover";
+    holding = false;
+
+    if (score > record) {
+        record = score;
+        localStorage.setItem("parrotRecord", record);
+    }
+
+    recordElement.textContent = "Рекорд: " + record;
+
+    title.textContent = "🌿 Приключение окончено!";
+    description.innerHTML =
+        "Попугайчик собрал " + score + " ягод!<br><br>" +
+        "Твой рекорд: " + record;
+
+    startButton.textContent = "Играть снова";
+
+    overlay.style.display = "flex";
+    hint.style.display = "none";
+}
+
+// Кнопка запуска
+startButton.addEventListener("pointerdown", function(e) {
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (state !== "playing") {
+        startGame();
+    }
+});
+
+// Управление
+canvas.addEventListener("pointerdown", function(e) {
+    e.preventDefault();
+
+    if (state === "playing") {
+        holding = true;
+    } else if (state === "menu" || state === "gameover") {
+        startGame();
+    }
+});
+
+window.addEventListener("pointerup", function() {
+    holding = false;
+});
+
+window.addEventListener("pointercancel", function() {
+    holding = false;
+});
+
+// Фон
+function drawBackground() {
+    const gradient = ctx.createLinearGradient(0, 0, 0, H);
+
+    gradient.addColorStop(0, "#75bfa8");
+    gradient.addColorStop(0.5, "#b8dba0");
+    gradient.addColorStop(1, "#477d48");
+
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, W, H);
+
+    // Солнце
+    const sx = W * 0.78;
+    const sy = H * 0.18;
+
+    const glow = ctx.createRadialGradient(
+        sx, sy, 5,
+        sx, sy, W * 0.45
+    );
+
+    glow.addColorStop(0, "rgba(255,245,180,0.7)");
+    glow.addColorStop(1, "rgba(255,245,180,0)");
+
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = "#fff1ad";
+    ctx.beginPath();
+    ctx.arc(sx, sy, 25, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Холмы
+    ctx.fillStyle = "#83b78a";
+
+    ctx.beginPath();
+    ctx.moveTo(0, H * 0.57);
+
+    ctx.quadraticCurveTo(
+        W * 0.25, H * 0.37,
+        W * 0.5, H * 0.56
+    );
+
+    ctx.quadraticCurveTo(
+        W * 0.8, H * 0.33,
+        W, H * 0.54
+    );
+
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.fill();
+}
+
+// Дерево
+function drawTree(x, y, scale, color) {
+    ctx.save();
+
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    // Ствол
+    ctx.fillStyle = "#79513b";
+    ctx.fillRect(-9, 0, 18, 110);
+
+    // Крона
+    ctx.fillStyle = color;
+
+    ctx.beginPath();
+    ctx.arc(0, -20, 42, 0, Math.PI * 2);
+    ctx.arc(-28, 0, 30, 0, Math.PI * 2);
+    ctx.arc(28, 0, 30, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Светлые листья
+    ctx.fillStyle = "rgba(180,225,135,0.4)";
+
+    ctx.beginPath();
+    ctx.arc(-13, -35, 14, 0, Math.PI * 2);
+    ctx.arc(20, -12, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+}
+
+// Лес
+function drawForest() {
+    const speed = state === "playing" ? 1.4 : 0.3;
+
+    forestOffset += speed;
+
+    // Дальние деревья
+    for (let i = 0; i < 8; i++) {
+        const x =
+            ((i * 160 - forestOffset * 0.3) % (W + 180)
+            + W + 180) % (W + 180);
+
+        drawTree(x, H * 0.57, 0.7, "#528e62");
+    }
+
+    // Ближние деревья
+    for (let i = 0; i < 7; i++) {
+        const x =
+            ((i * 190 - forestOffset) % (W + 200)
+            + W + 200) % (W + 200);
+
+        drawTree(x, H * 0.75, 1.05, "#286747");
+    }
+
+    // Земля
+    ctx.fillStyle = "#315f38";
+    ctx.fillRect(0, H * 0.89, W, H * 0.11);
+
+    // Травинки
+    ctx.strokeStyle = "#a3c96a";
+    ctx.lineWidth = 2;
+
+    for (let i = 0; i < W; i += 17) {
+        const x = (i - forestOffset * 2 % 17 + 17) % W;
+
+        ctx.beginPath();
+        ctx.moveTo(x, H * 0.89);
+        ctx.lineTo(x - 5, H * 0.86);
+        ctx.stroke();
+    }
+
+    // Светлячки
+    for (let i = 0; i < 12; i++) {
+        const x = (i * 83 + frame * 0.25) % W;
+
+        const y = H * (
+            0.25 +
+            0.45 * ((Math.sin(i * 3 + frame * 0.02) + 1) / 2)
+        );
+
+        ctx.fillStyle = "rgba(255,255,170,0.8)";
+
+        ctx.beginPath();
+        ctx.arc(x, y, 2, 0, Math.PI * 2);
+        ctx.fill();
+    }
+}
+
+// Попугай
+function drawBird() {
+    const x = bird.x;
+    const y = bird.y;
+
+    ctx.save();
+
+    ctx.translate(x, y);
+    ctx.rotate(bird.rotation);
+
+    // Хвост
+    ctx.fillStyle = "#128b49";
+
+    ctx.beginPath();
+    ctx.moveTo(-20, 5);
+    ctx.lineTo(-53, 24);
+    ctx.lineTo(-43, -3);
+    ctx.lineTo(-54, -18);
+    ctx.lineTo(-20, -10);
+    ctx.fill();
+
+    // Тело
+    ctx.fillStyle = "#22b85c";
+
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 29, 22, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Грудка
+    ctx.fillStyle = "#b5e66c";
+
+    ctx.beginPath();
+    ctx.ellipse(7, 9, 17, 12, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Крыло
+    ctx.fillStyle = "#087d43";
+
+    ctx.beginPath();
+
+    ctx.ellipse(
+        -5,
+        0,
+        16,
+        10,
+        -0.4 + Math.sin(frame * 0.3) * 0.2,
+        0,
+        Math.PI * 2
+    );
+
+    ctx.fill();
+
+    ctx.fillStyle = "#51cf69";
+
+    ctx.beginPath();
+    ctx.ellipse(-5, -2, 10, 5, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Голова
+    ctx.fillStyle = "#f3d64e";
+
+    ctx.beginPath();
+    ctx.arc(19, -13, 18, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Щёчка
+    ctx.fillStyle = "#fff1a0";
+
+    ctx.beginPath();
+    ctx.arc(24, -6, 8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Глаз
+    ctx.fillStyle = "#172b20";
+
+    ctx.beginPath();
+    ctx.arc(25, -17, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "white";
+
+    ctx.beginPath();
+    ctx.arc(26, -18, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Клюв
+    ctx.fillStyle = "#ed8535";
+
+    ctx.beginPath();
+    ctx.moveTo(34, -9);
+    ctx.lineTo(48, -3);
+    ctx.lineTo(34, 2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Лапки
+    ctx.strokeStyle = "#d77c35";
+    ctx.lineWidth = 3;
+
+    ctx.beginPath();
+
+    ctx.moveTo(-3, 17);
+    ctx.lineTo(-3, 23);
+    ctx.lineTo(-9, 25);
+
+    ctx.moveTo(-3, 23);
+    ctx.lineTo(3, 25);
+
+    ctx.stroke();
+
+    // Полоски на голове
+    ctx.strokeStyle = "#303b26";
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+
+    ctx.moveTo(13, -28);
+    ctx.lineTo(15, -20);
+
+    ctx.moveTo(18, -29);
+    ctx.lineTo(20, -21);
+
+    ctx.stroke();
+
+    ctx.restore();
+}
+
+// Создание препятствия
+function createObstacle() {
+    const gap = Math.min(H * 0.34, 230);
+
+    const center = H * (
+        0.32 + Math.random() * 0.32
+    );
+
+    const top = center - gap / 2;
+    const bottom = center + gap / 2;
+
+    obstacles.push({
+        x: W + 50,
+        top: top,
+        bottom: bottom,
+        passed: false
+    });
+
+    berries.push({
+        x: W + 50,
+        y: center,
+        collected: false
+    });
+}
+
+// Препятствия
+function drawObstacle(o) {
+    // Верхняя ветка
+    ctx.fillStyle = "#79513b";
+    ctx.fillRect(o.x, 0, 35, o.top);
+
+    ctx.fillStyle = "#286747";
+
+    ctx.beginPath();
+    ctx.arc(o.x + 17, o.top - 10, 35, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Нижняя ветка
+    ctx.fillStyle = "#79513b";
+    ctx.fillRect(o.x, o.bottom, 35, H - o.bottom);
+
+    ctx.fillStyle = "#286747";
+
+    ctx.beginPath();
+    ctx.arc(o.x + 17, o.bottom + 15, 35, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Листья
+    ctx.fillStyle = "#69a65d";
+
+    ctx.beginPath();
+    ctx.arc(o.x + 5, o.top - 25, 12, 0, Math.PI * 2);
+    ctx.arc(o.x + 28, o.bottom + 25, 13, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+// Ягоды
+function drawBerry(b) {
+    if (b.collected) return;
+
+    ctx.fillStyle = "#d83255";
+
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 9, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "#70b64e";
+
+    ctx.beginPath();
+    ctx.ellipse(
+        b.x + 5,
+        b.y - 9,
+        6,
+        3,
+        -0.5,
+        0,
+        Math.PI * 2
+    );
+
+    ctx.fill();
+}
+
+// Проверка столкновений
+function circleRectCollision(cx, cy, radius, rx, ry, rw, rh) {
+    const closestX = Math.max(rx, Math.min(cx, rx + rw));
+    const closestY = Math.max(ry, Math.min(cy, ry + rh));
+
+    const dx = cx - closestX;
+    const dy = cy - closestY;
+
+    return dx * dx + dy * dy < radius * radius;
+}
+
+// Обновление игры
+function update() {
+    if (state !== "playing") return;
+
+    frame++;
+
+    // Полёт
+    if (holding) {
+        bird.vy += flapPower;
+    }
+
+    bird.vy += gravity;
+
+    bird.vy = Math.max(-5, Math.min(5, bird.vy));
+
+    bird.y += bird.vy;
+
+    bird.rotation = Math.max(
+        -0.5,
+        Math.min(0.7, bird.vy * 0.12)
+    );
+
+    // Создание препятствий
+    if (frame % 110 === 0) {
+        createObstacle();
+    }
+
+    // Движение препятствий
+    for (const o of obstacles) {
+        o.x -= obstacleSpeed;
+
+        const hitTop = circleRectCollision(
+            bird.x, bird.y, 15,
+            o.x, 0, 35, o.top
+        );
+
+        const hitBottom = circleRectCollision(
+            bird.x, bird.y, 15,
+            o.x, o.bottom, 35, H - o.bottom
+        );
+
+        if (hitTop || hitBottom) {
+            gameOver();
+            return;
         }
 
-        // Обработка главной кнопки Telegram
-        tg.MainButton.onClick(function() {
-            tg.showAlert("Поздравляю! Это моё первое Mini App!");
-        });
+        // Очки за прохождение
+        if (!o.passed && o.x + 35 < bird.x) {
+            o.passed = true;
+        }
+    }
 
-    </script>
+    // Движение ягод
+    for (const b of berries) {
+        b.x -= obstacleSpeed;
+
+        const dx = bird.x - b.x;
+        const dy = bird.y - b.y;
+
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        if (!b.collected && distance < 27) {
+            b.collected = true;
+
+            score++;
+
+            scoreElement.textContent = score;
+        }
+    }
+
+    obstacles = obstacles.filter(o => o.x > -100);
+
+    berries = berries.filter(
+        b => b.x > -100 && !b.collected
+    );
+
+    // Границы экрана
+    if (
+        bird.y < 15 ||
+        bird.y > H * 0.87
+    ) {
+        gameOver();
+    }
+}
+
+// Отрисовка
+function draw() {
+    ctx.clearRect(0, 0, W, H);
+
+    drawBackground();
+
+    drawForest();
+
+    for (const o of obstacles) {
+        drawObstacle(o);
+    }
+
+    for (const b of berries) {
+        drawBerry(b);
+    }
+
+    if (bird) {
+        drawBird();
+    }
+}
+
+// Главный игровой цикл
+function loop() {
+    update();
+    draw();
+
+    requestAnimationFrame(loop);
+}
+
+// Начальное состояние
+createBird();
+
+// Запуск игрового цикла
+loop();
+
+</script>
 
 </body>
 </html>
